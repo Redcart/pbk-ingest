@@ -35,4 +35,5 @@ jobs:
         --trigger-http \
         --entry-point=hello \
         --allow-unauthenticated \
+        --log-http \
         --run-service-account=<sa-email>
