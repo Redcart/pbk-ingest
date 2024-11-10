@@ -30,11 +30,11 @@ jobs:
         gcloud functions deploy my-first-cf \
         --gen2 \
         --region=europe-west6 \
-        --runtime=python39 \
+        --runtime=python310 \
         --source=cloud_function \
         --trigger-http \
-        --entry-point=hello \
-        --allow-unauthenticated \
+        --entry-point=extract_transform_load \
+        --no-allow-unauthenticated \
         --log-http \
         --run-service-account=<sa-email> \
         --build-service-account=projects/<project-id>/serviceAccounts/<sa-email>
