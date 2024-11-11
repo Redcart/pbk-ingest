@@ -1,15 +1,17 @@
+from datetime import datetime
+
+import pytz
+
 from utils import get_data, transform_data, ingest_data
+
+
 URL = "https://api.publibike.ch/v1/public/partner/stations"
 BUCKET_NAME = "ind-etl-publibike-dev"
 PROJECT_ID = "<project-id>"
 
-from datetime import datetime
-
-
-
 def extract_transform_load(request):
 
-    now = datetime.now()
+    now = datetime.now(pytz.timezone('Europe/Paris'))
     current_full_date = now.strftime("%Y-%m-%d %H:%M:00")
     current_ymd = now.strftime("%Y-%m-%d")
     current_hour = now.strftime("%H:00:00")
