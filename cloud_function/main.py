@@ -10,7 +10,7 @@ PROJECT_ID = "<project-id>"
 
 def extract_transform_load(request):
 
-    print(request)
+    print(request.data)
     print(dir(request))
 
     now = datetime.now(pytz.timezone('Europe/Paris'))
