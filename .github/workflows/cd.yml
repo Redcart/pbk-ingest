@@ -112,4 +112,4 @@ jobs:
 
       - name: Update Airflow Dags in Google Cloud Storage Bucket
         run: |
-          gsutil rsync -r dags/ gs://<bucket>/dags/
+          gsutil rsync -r ./dags/ gs://<bucket>/dags/
