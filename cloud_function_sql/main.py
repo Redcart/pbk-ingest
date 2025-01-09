@@ -1,11 +1,10 @@
 from utils import run_query
 
 URL = "https://api.publibike.ch/v1/public/partner/stations"
-BUCKET_NAME = "ind-etl-publibike-dev"
-PROJECT_ID = "<project-id>"
+BUCKET_NAME = "proj-etl-publibike-dev"
+PROJECT_ID = "inspired-victor-442419-j3"
 DATASET = "publibike_dev"
 TABLE = "stations_capacity_aggregated"
-
 
 def process(request):
 
