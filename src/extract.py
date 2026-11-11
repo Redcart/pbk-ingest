@@ -13,8 +13,36 @@ from src.settings import ExtractSettings
 logger = logging.getLogger(__name__)
 
 SOURCE = "publibike"
-FETCH_ATTEMPTS = 3
-RETRY_BACKOFF_SECONDS = 0.5
+PAGE_ATTEMPTS = 3
+PAGE_BACKOFF_SECONDS = 0.5
+# the master is a single point of failure (no master, no snapshot): retry it longer
+MASTER_ATTEMPTS = 5
+MASTER_BACKOFF_SECONDS = 2
+
+
+class MasterDataError(ValueError):
+    """The master endpoint answered, but without a usable station list."""
+
+
+def is_retryable(error: Exception) -> bool:
+    """Transport errors, 5xx and an unusable master answer are transient; 4xx is not."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TransportError | MasterDataError)
+
+
+async def with_retries(call, label: str, attempts: int, backoff_seconds: float):
+    """Await `call()`, retrying transient errors with a linear backoff."""
+    for attempt in range(1, attempts + 1):
+        try:
+            return await call()
+        except Exception as exc:
+            if attempt == attempts or not is_retryable(exc):
+                raise
+            logger.warning(
+                "%s failed (%r), attempt %d/%d", label, exc, attempt, attempts
+            )
+            await asyncio.sleep(backoff_seconds * attempt)
 
 
 class Extract:
@@ -30,42 +58,44 @@ class Extract:
 
     async def get_master_data(self, client: httpx.AsyncClient) -> list[dict]:
         """Fetch all stations from the master endpoint (`velospot.responseData`)."""
-        response = await client.get(self.config.api_master_url)
-        response.raise_for_status()
-        stations = response.json()["velospot"]["responseData"]
-        if not stations:
-            raise ValueError("master endpoint returned no stations")
-        return stations
+
+        async def call() -> list[dict]:
+            response = await client.get(self.config.api_master_url)
+            response.raise_for_status()
+            try:
+                payload = response.json()
+            except ValueError as exc:
+                raise MasterDataError(
+                    f"master is not JSON: {response.text[:200]!r}"
+                ) from exc
+            velospot = payload.get("velospot") if isinstance(payload, dict) else None
+            stations = (
+                velospot.get("responseData") if isinstance(velospot, dict) else None
+            )
+            if not stations:
+                raise MasterDataError(
+                    f"master returned no stations: {response.text[:200]!r}"
+                )
+            return stations
+
+        return await with_retries(
+            call, "master", MASTER_ATTEMPTS, MASTER_BACKOFF_SECONDS
+        )
 
     async def fetch_page(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, url: str
     ) -> str:
-        """GET one page, retrying transport errors and 5xx (one flaky page must not kill a run)."""
-        for attempt in range(1, FETCH_ATTEMPTS + 1):
-            try:
-                async with semaphore:
-                    response = await client.get(url)
-                if response.status_code < 500:
-                    response.raise_for_status()
-                    return response.text
-                error: Exception = httpx.HTTPStatusError(
-                    f"server error {response.status_code}",
-                    request=response.request,
-                    response=response,
-                )
-            except httpx.TransportError as exc:
-                error = exc
-            if attempt == FETCH_ATTEMPTS:
-                raise error
-            logger.warning(
-                "GET %s failed (%r), attempt %d/%d",
-                url,
-                error,
-                attempt,
-                FETCH_ATTEMPTS,
-            )
-            await asyncio.sleep(RETRY_BACKOFF_SECONDS * attempt)
-        raise AssertionError("unreachable")
+        """GET one station page; one flaky page must not kill the run."""
+
+        async def call() -> str:
+            async with semaphore:
+                response = await client.get(url)
+            response.raise_for_status()
+            return response.text
+
+        return await with_retries(
+            call, f"GET {url}", PAGE_ATTEMPTS, PAGE_BACKOFF_SECONDS
+        )
 
     async def get_station_data(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, master: dict

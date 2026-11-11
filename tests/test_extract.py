@@ -30,7 +30,8 @@ def handler(request: httpx.Request) -> httpx.Response:
 
 @pytest.fixture(autouse=True)
 def no_backoff(monkeypatch):
-    monkeypatch.setattr("src.extract.RETRY_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr("src.extract.PAGE_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr("src.extract.MASTER_BACKOFF_SECONDS", 0)
 
 
 @pytest.fixture
@@ -108,6 +109,44 @@ async def test_client_error_is_not_retried(settings):
     with pytest.raises(httpx.HTTPStatusError):
         await make_extract(settings, missing).collect_all_stations(NOW)
     assert len(calls) == 3  # master + one attempt per station
+
+
+async def test_master_transient_errors_are_retried(settings):
+    calls = {"n": 0}
+
+    def flaky_master(request):
+        if str(request.url) != MASTER_URL:
+            return handler(request)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return httpx.Response(502, text="Proxy Error")
+        if calls["n"] == 2:
+            return httpx.Response(200, json={"velospot": None})
+        return handler(request)
+
+    snapshot, _ = await make_extract(settings, flaky_master).collect_all_stations(NOW)
+
+    assert calls["n"] == 3 and len(snapshot["stations"]) == 2
+
+
+async def test_master_without_stations_fails_with_the_body(settings):
+    calls = {"n": 0}
+
+    def empty_master(request):
+        calls["n"] += 1
+        return httpx.Response(200, json={"velospot": None})
+
+    with pytest.raises(ValueError, match="no stations.*velospot"):
+        await make_extract(settings, empty_master).collect_all_stations(NOW)
+    assert calls["n"] == 5
+
+
+async def test_master_not_json_is_retried_then_fails(settings):
+    def html(request):
+        return httpx.Response(200, text="<html>maintenance</html>")
+
+    with pytest.raises(ValueError, match="not JSON.*maintenance"):
+        await make_extract(settings, html).collect_all_stations(NOW)
 
 
 async def test_parser_failure_fails_the_run(settings):
