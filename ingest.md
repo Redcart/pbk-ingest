@@ -97,7 +97,16 @@ def parse_station_response(body: str) -> StationStatus: ...
 - **One exception, by design: velostations** (secured bike parkings, icon `stationIsVelostation`). Their page has no counters and no table at all; they are recorded with 0 bikes. Any other page without the table still raises.
 - **Libraries** — `beautifulsoup4` (switch to `selectolax` only if parsing becomes slow: 1,687 pages currently take ~17 s end to end), `zoneinfo`/`datetime` for times; no `pytz`, no `pandas`.
 
-**Async collection:** `httpx.AsyncClient` with an `asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)`, transport-level retries (`retries=2`) and a per-request timeout; `asyncio.gather` over all stations. Any HTTP error (`raise_for_status`) fails the run.
+**Async collection:** `httpx.AsyncClient` with an `asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)`, transport-level retries (`retries=2`, connection setup only) and a per-request timeout; `asyncio.gather` over all stations.
+
+**Retries:** with ~1,700 requests per snapshot, one flaky response must not kill the run. The transport-level retries only cover connection setup, so a server that closes an open connection (`RemoteProtocolError: Server disconnected`) is not retried by httpx. `with_retries` wraps both kinds of call and retries transport errors, 5xx and an unusable master answer; 4xx and parser errors fail immediately, a warning is logged per failed attempt, and the last error propagates and fails the run (`--max-retries 0` on the job, so the next 5-minute tick takes over).
+
+| Call | Attempts | Backoff | Also retried |
+|---|---|---|---|
+| Station page | 3 | 0.5 s, 1 s | — |
+| Master | 5 | 2 s, 4 s, 6 s, 8 s | HTTP 200 with `velospot` null / no `responseData`, or a non-JSON body (`MasterDataError`, which logs the first 200 characters of the body) |
+
+The master gets more attempts because it is a single point of failure: no master, no snapshot. Retries stay within the same minute window, so `observed_at` (the run time truncated to the minute) is unaffected. What retries cannot fix: an API down for longer than ~20 s, which loses the snapshot (the API only returns the current state).
 
 ### Step 3: Merge & Store
 
@@ -188,6 +197,7 @@ class Extract:
     async def get_master_data(self, client) -> list[dict]:
         """GET master -> response['velospot']['responseData'] (raises if empty)."""
 
+    async def fetch_page(self, client, semaphore, url) -> str: ...  # 3 attempts; the master uses 5 (get_master_data)
     async def get_station_data(self, client, semaphore, master) -> tuple[dict, str]:
         """GET detailsRoute -> (merged station dict, raw response body); parses with parse_station_response."""
 
