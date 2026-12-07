@@ -11,7 +11,7 @@ class ExtractSettings(BaseSettings):
     gcs_bucket: str
     pubsub_topic: str
     api_master_url: str
-    gcs_output_path_template: str = "stations/raw_data/{date}/{time}/data.json"
+    gcs_output_prefix_template: str = "stations/raw_data/{date}/{time}"
     max_concurrent_requests: int = 10
     request_timeout_seconds: int = 30
 
