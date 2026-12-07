@@ -25,7 +25,7 @@ class MasterDataError(ValueError):
 
 
 def is_retryable(error: Exception) -> bool:
-    """Transport errors, 5xx and an unusable master answer are transient; 4xx is not."""
+    """Transport errors, 5xx and an unusable master answer are transient so retryable; 4xx is not."""
     if isinstance(error, httpx.HTTPStatusError):
         return error.response.status_code >= 500
     return isinstance(error, httpx.TransportError | MasterDataError)
@@ -81,7 +81,7 @@ class Extract:
         self.gcs_client = gcs_client or storage.Client(project=config.gcp_project_id)
         self.transport = transport or httpx.AsyncHTTPTransport(retries=2)
 
-    async def fetch_master_data(self, client: httpx.AsyncClient) -> list[dict]:
+    async def _fetch_master_data(self, client: httpx.AsyncClient) -> list[dict]:
         """One attempt: GET the master and return `velospot.responseData`.
 
         Args:
@@ -121,18 +121,18 @@ class Extract:
     async def get_master_data(self, client: httpx.AsyncClient) -> list[dict]:
         """Fetch the master with retries (MASTER_ATTEMPTS, the single point of failure).
 
-        Same input and output as `fetch_master_data`. Transport errors, 5xx and
+        Same input and output as `_fetch_master_data`. Transport errors, 5xx and
         `MasterDataError` are retried; a 4xx fails immediately. After the last
         attempt the error propagates and the run fails.
         """
         return await with_retries(
-            call=lambda: self.fetch_master_data(client),
+            call=lambda: self._fetch_master_data(client),
             label="master",
             attempts=MASTER_ATTEMPTS,
             backoff_seconds=MASTER_BACKOFF_SECONDS,
         )
 
-    async def fetch_station_data(
+    async def _fetch_station_data(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, url: str
     ) -> str:
         """One attempt: GET one station page and return its raw body.
@@ -183,7 +183,7 @@ class Extract:
         """
         url = master["detailsRoute"]
         body = await with_retries(
-            call=lambda: self.fetch_station_data(client, semaphore, url),
+            call=lambda: self._fetch_station_data(client, semaphore, url),
             label=f"GET {url}",
             attempts=PAGE_ATTEMPTS,
             backoff_seconds=PAGE_BACKOFF_SECONDS,
