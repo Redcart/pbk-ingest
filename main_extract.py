@@ -23,7 +23,7 @@ async def main() -> None:
     logger.info("Extraction %s to gs://%s", now.isoformat(), settings.gcs_bucket)
 
     # 2. Collect global data and per station data
-    extractor = Extract(settings)
+    extractor = Extract(config=settings)
     data, raw_pages = await extractor.collect_all_stations(now)
     nb_stations = len(data["stations"])
     nb_bikes = sum(station["status"]["total_bikes"] for station in data["stations"])
