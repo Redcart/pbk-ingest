@@ -53,33 +53,37 @@ class Extract:
         transport: httpx.AsyncBaseTransport | None = None,
     ):
         self.config = config
-        self.transport = transport or httpx.AsyncHTTPTransport(retries=2)
         self.gcs_client = gcs_client or storage.Client(project=config.gcp_project_id)
+        self.transport = transport or httpx.AsyncHTTPTransport(retries=2)
+
+    async def fetch_master_data(self, client: httpx.AsyncClient) -> list[dict]:
+        """One attempt: GET the master and return `velospot.responseData`."""
+        response = await client.get(self.config.api_master_url)
+        # raise errors on 3xx, 4xx and 5xx http errors
+        response.raise_for_status()
+        try:
+            # sometimes the api output 200 but the json is empty
+            payload = response.json()
+        except ValueError as exc:
+            raise MasterDataError(
+                f"master data is not JSON: {response.text[:200]!r}"
+            ) from exc
+        velospot = payload.get("velospot") if isinstance(payload, dict) else None
+        stations = velospot.get("responseData") if isinstance(velospot, dict) else None
+        if not stations:
+            # Sometimes the api answers 200 and output a non empty object but it is not dict
+            raise MasterDataError(
+                f"master returned no stations: {response.text[:200]!r}"
+            )
+        return stations
 
     async def get_master_data(self, client: httpx.AsyncClient) -> list[dict]:
-        """Fetch all stations from the master endpoint (`velospot.responseData`)."""
-
-        async def call() -> list[dict]:
-            response = await client.get(self.config.api_master_url)
-            response.raise_for_status()
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                raise MasterDataError(
-                    f"master is not JSON: {response.text[:200]!r}"
-                ) from exc
-            velospot = payload.get("velospot") if isinstance(payload, dict) else None
-            stations = (
-                velospot.get("responseData") if isinstance(velospot, dict) else None
-            )
-            if not stations:
-                raise MasterDataError(
-                    f"master returned no stations: {response.text[:200]!r}"
-                )
-            return stations
-
+        """Fetch all stations from the master endpoint, with retries."""
         return await with_retries(
-            call, "master", MASTER_ATTEMPTS, MASTER_BACKOFF_SECONDS
+            call=lambda: self.fetch_master_data(client),
+            label="master",
+            attempts=MASTER_ATTEMPTS,
+            backoff_seconds=MASTER_BACKOFF_SECONDS,
         )
 
     async def fetch_page(
@@ -94,7 +98,10 @@ class Extract:
             return response.text
 
         return await with_retries(
-            call, f"GET {url}", PAGE_ATTEMPTS, PAGE_BACKOFF_SECONDS
+            call=call,
+            label=f"GET {url}",
+            attempts=PAGE_ATTEMPTS,
+            backoff_seconds=PAGE_BACKOFF_SECONDS,
         )
 
     async def get_station_data(
