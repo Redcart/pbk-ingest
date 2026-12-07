@@ -1,8 +1,11 @@
 from pydantic_settings import BaseSettings
 
 
+# Case insensitivity (by default)
+# Raise a validation report on every problem at once
+# Convert automatically as string
 class ExtractSettings(BaseSettings):
-    """Extract (Cloud Run Job) configuration."""
+    """Extract from PBK public API (Cloud Run Job) configuration."""
 
     gcp_project_id: str
     gcs_bucket: str
@@ -14,7 +17,7 @@ class ExtractSettings(BaseSettings):
 
 
 class LoadSettings(BaseSettings):
-    """Load (Cloud Function) configuration."""
+    """Load from GCS to BQ (Cloud Function) configuration."""
 
     gcp_project_id: str
     bq_dataset: str = "bronze"
