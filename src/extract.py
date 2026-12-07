@@ -13,17 +13,20 @@ from src.settings import ExtractSettings
 logger = logging.getLogger(__name__)
 
 SOURCE = "publibike"
-PAGE_ATTEMPTS = 3
-PAGE_BACKOFF_SECONDS = 0.5
 # the master is a single point of failure (no master, no snapshot): retry it longer
 MASTER_ATTEMPTS = 5
 MASTER_BACKOFF_SECONDS = 2
 
+PAGE_ATTEMPTS = 3
+PAGE_BACKOFF_SECONDS = 0.5
 
+
+# Raise custom error when the API renders not usable output
 class MasterDataError(ValueError):
     """The master endpoint answered, but without a usable station list."""
 
 
+# Check if the error can lead to a retry (transport, servers errors should be retried)
 def is_retryable(error: Exception) -> bool:
     """Transport errors, 5xx and an unusable master answer are transient so retryable; 4xx is not."""
     if isinstance(error, httpx.HTTPStatusError):
@@ -31,6 +34,7 @@ def is_retryable(error: Exception) -> bool:
     return isinstance(error, httpx.TransportError | MasterDataError)
 
 
+# Launch a python method with number of retries and backoff duration
 async def with_retries(call, label: str, attempts: int, backoff_seconds: float):
     """Await `call()`, retrying transient errors with a linear backoff.
 
@@ -103,7 +107,7 @@ class Extract:
         # raise errors on 3xx, 4xx and 5xx http errors
         response.raise_for_status()
         try:
-            # sometimes the api output 200 but the json is empty
+            # sometimes the API output 200 but the json is empty
             payload = response.json()
         except ValueError as exc:
             raise MasterDataError(
@@ -188,15 +192,18 @@ class Extract:
             attempts=PAGE_ATTEMPTS,
             backoff_seconds=PAGE_BACKOFF_SECONDS,
         )
+        # Unwrap the html response
+        # Parse the html in a list of [Bike(bike_id="23485", range="41-50 km"), ...]
         status = parse_station_response(body)
 
-        expected = master.get("totalBike")
-        if expected is not None and expected != status.total_bikes:
+        expected_nb_bikes = master.get("totalBike")
+        nb_of_bikes = status.total_bikes
+        if expected_nb_bikes is not None and expected_nb_bikes != nb_of_bikes:
             logger.debug(
                 "station %s: master says %s bikes, page has %s",
                 master["station_id"],
-                expected,
-                status.total_bikes,
+                expected_nb_bikes,
+                nb_of_bikes,
             )
         station = {
             "station_id": master["station_id"],
@@ -208,6 +215,8 @@ class Extract:
             "details_route": master["detailsRoute"],
             "status": status.model_dump(),
         }
+        # return the parsed and clean version alongside raw for a station
+        # station goes to data.json and body to raw.jsonl
         return station, body
 
     async def get_all_stations_data(self, now: datetime) -> tuple[dict, dict[str, str]]:
@@ -233,7 +242,8 @@ class Extract:
         ) as client:
             started = time.perf_counter()
             masters = await self.get_master_data(client)
-            logger.info("Master: %d stations, fetching station pages", len(masters))
+            nb_stations = len(masters)
+            logger.info("Master: %d stations, fetching station pages", nb_stations)
             results = await asyncio.gather(
                 *(self.get_station_data(client, semaphore, m) for m in masters)
             )
@@ -250,6 +260,7 @@ class Extract:
             "stations": [station for station, _ in results],
         }
         raw_pages = {station["station_id"]: body for station, body in results}
+        # data.json , raw.jsonl
         return snapshot, raw_pages
 
     def write_to_gcs(self, data: dict, raw_pages: dict[str, str], now: datetime) -> str:
@@ -264,12 +275,15 @@ class Extract:
             e.g. "gs://pbk-raw-dev/stations/raw_data/2026-12-07/10:35:00/data.json";
             `raw.jsonl` sits next to it. The URI is what goes into Pub/Sub.
         """
-        path = self.config.gcs_output_path_template.format(
+        # 1. Get GCS paths
+        prefix = self.config.gcs_output_prefix_template.format(
             date=now.strftime("%Y-%m-%d"), time=now.strftime("%H:%M:%S")
         )
-        raw_path = path.rsplit("/", 1)[0] + "/raw.jsonl"
+        data_path = f"{prefix}/data.json"
+        raw_path = f"{prefix}/raw.jsonl"
         bucket = self.gcs_client.bucket(self.config.gcs_bucket)
 
+        # 2. a) Write raw.jsonl first
         # one line per station, response body untouched; GCS bills per object, not per byte
         raw = "\n".join(
             json.dumps({"station_id": station_id, "body": body}, ensure_ascii=False)
@@ -285,12 +299,16 @@ class Extract:
             raw_path,
             len(raw) // 1024,
         )
+        # 2. b) Write data.json parsed and clean data ready to be loaded
         payload = json.dumps(data, ensure_ascii=False)
-        bucket.blob(path).upload_from_string(payload, content_type="application/json")
+        bucket.blob(data_path).upload_from_string(
+            payload, content_type="application/json"
+        )
         logger.info(
             "Wrote gs://%s/%s (%d KB)",
             self.config.gcs_bucket,
-            path,
+            data_path,
             len(payload) // 1024,
         )
-        return f"gs://{self.config.gcs_bucket}/{path}"
+        # 3. Return path of data.json in Pub/Sub Topic for Load step
+        return f"gs://{self.config.gcs_bucket}/{data_path}"
