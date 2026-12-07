@@ -1,28 +1,28 @@
 {
-  "snapshot_id": "20260920T123000Z",
-  "observed_at": "2026-09-20T12:30:00Z",
+  "snapshot_id": "20261207T144900Z",
+  "observed_at": "2026-12-07T14:49:00Z",
   "source": "publibike",
   "stations": [
     {
-      "station_id": "eTNFSGwwTHdZNUpqNVpwWjMrOHZGQT09",
-      "station_name": "A l'imprévu - Gare CFF - La Tour-de-Peilz",
-      "station_address": "Av. de la Gare 5, 1814 La Tour-de-Peilz, Suisse",
-      "lat": 46.45502050495612,
-      "lng": 6.858998222337274,
-      "station_number": "600331",
-      "details_route": "https://www.velospot.info/customer/public/getStationInfo/a0plWVF5a3k2T2RuNWs2LzhYMTd3Zz09/eTNFSGwwTHdZNUpqNVpwWjMrOHZGQT09",
+      "station_id": "SElvRkxlVnpsMjVFeiswQjVBR3JuZz09",
+      "station_name": "1820 Restaurant & Cocktails Bar - Montreux",
+      "station_address": "Grand' Rue 57, 1820 Montreux, Suisse",
+      "lat": 46.434918464696615,
+      "lng": 6.909835004160314,
+      "station_number": "600654",
+      "details_route": "https://www.velospot.info/customer/public/getStationInfo/a0plWVF5a3k2T2RuNWs2LzhYMTd3Zz09/SElvRkxlVnpsMjVFeiswQjVBR3JuZz09",
       "status": {
         "bikes": [
           {
-            "bike_id": "001909e",
-            "range": "26-35 km"
+            "bike_id": "000918e",
+            "range": "41-45 km"
           },
           {
-            "bike_id": "000380e",
-            "range": "0-5 km"
+            "bike_id": "002110e",
+            "range": "46-50 km"
           },
           {
-            "bike_id": "000914h",
+            "bike_id": "002281m",
             "range": null
           }
         ],

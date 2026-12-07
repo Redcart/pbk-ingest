@@ -1,13 +1,15 @@
 {
-  "publibike": {},
+  "publibike": {
+    "stations": []
+  },
   "velospot": {
     "responseData": [
       {
-        "station_name": "A l'imprévu - Gare CFF - La Tour-de-Peilz",
-        "station_address": "Av. de la Gare 5, 1814 La Tour-de-Peilz, Suisse",
+        "station_name": "1820 Restaurant & Cocktails Bar - Montreux",
+        "station_address": "Grand' Rue 57, 1820 Montreux, Suisse",
         "encryptNetworkId": "a0plWVF5a3k2T2RuNWs2LzhYMTd3Zz09",
-        "station_id": "eTNFSGwwTHdZNUpqNVpwWjMrOHZGQT09",
-        "detailsRoute": "https://www.velospot.info/customer/public/getStationInfo/a0plWVF5a3k2T2RuNWs2LzhYMTd3Zz09/eTNFSGwwTHdZNUpqNVpwWjMrOHZGQT09",
+        "station_id": "SElvRkxlVnpsMjVFeiswQjVBR3JuZz09",
+        "detailsRoute": "https://www.velospot.info/customer/public/getStationInfo/a0plWVF5a3k2T2RuNWs2LzhYMTd3Zz09/SElvRkxlVnpsMjVFeiswQjVBR3JuZz09",
         "totalBike": 3,
         "totalNonElectricalBike": 1,
         "totalElectricalBike": 2,
@@ -16,14 +18,16 @@
         "totalGlider": 0,
         "mapIconFullpath": "https://www.velospot.info/customer/public/images/stationIcons/theme_1/stationAvailableWithBike.png",
         "stationColor": "#C41415",
-        "lat": "46.45502050495612",
-        "lng": "6.858998222337274",
-        "stationNumber": "600331",
+        "lat": "46.434918464696615",
+        "lng": "6.909835004160314",
+        "stationNumber": "600654",
         "mapIcon": "stationAvailableWithBike.png"
       }
     ],
     "responseStatus": {
-      "STATUS": "SUCCESS"
+      "STATUS": "SUCCESS",
+      "MESSAGE": "Anfrage erfolgreich",
+      "STATUSCODE": "200"
     }
   }
 }
