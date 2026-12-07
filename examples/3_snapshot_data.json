@@ -1,0 +1,35 @@
+{
+  "snapshot_id": "20260920T123000Z",
+  "observed_at": "2026-09-20T12:30:00Z",
+  "source": "publibike",
+  "stations": [
+    {
+      "station_id": "eTNFSGwwTHdZNUpqNVpwWjMrOHZGQT09",
+      "station_name": "A l'imprévu - Gare CFF - La Tour-de-Peilz",
+      "station_address": "Av. de la Gare 5, 1814 La Tour-de-Peilz, Suisse",
+      "lat": 46.45502050495612,
+      "lng": 6.858998222337274,
+      "station_number": "600331",
+      "details_route": "https://www.velospot.info/customer/public/getStationInfo/a0plWVF5a3k2T2RuNWs2LzhYMTd3Zz09/eTNFSGwwTHdZNUpqNVpwWjMrOHZGQT09",
+      "status": {
+        "bikes": [
+          {
+            "bike_id": "001909e",
+            "range": "26-35 km"
+          },
+          {
+            "bike_id": "000380e",
+            "range": "0-5 km"
+          },
+          {
+            "bike_id": "000914h",
+            "range": null
+          }
+        ],
+        "total_bikes": 3,
+        "total_electrical_bikes": 2,
+        "total_non_electrical_bikes": 1
+      }
+    }
+  ]
+}
