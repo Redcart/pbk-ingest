@@ -47,8 +47,8 @@ def make_extract(settings, handler=handler, gcs=None):
     )
 
 
-async def test_collect_all_stations(settings):
-    snapshot, raw = await make_extract(settings).collect_all_stations(NOW)
+async def test_get_all_stations_data(settings):
+    snapshot, raw = await make_extract(settings).get_all_stations_data(NOW)
 
     assert snapshot["snapshot_id"] == "20260920T123000Z"
     assert snapshot["observed_at"] == "2026-09-20T12:30:00Z"
@@ -67,7 +67,7 @@ async def test_http_error_fails_the_run(settings):
         return httpx.Response(500)
 
     with pytest.raises(httpx.HTTPStatusError):
-        await make_extract(settings, failing).collect_all_stations(NOW)
+        await make_extract(settings, failing).get_all_stations_data(NOW)
 
 
 async def test_transient_errors_are_retried(settings):
@@ -82,7 +82,7 @@ async def test_transient_errors_are_retried(settings):
             return httpx.Response(503)
         return handler(request)
 
-    snapshot, _ = await make_extract(settings, flaky).collect_all_stations(NOW)
+    snapshot, _ = await make_extract(settings, flaky).get_all_stations_data(NOW)
 
     assert len(snapshot["stations"]) == 2
 
@@ -94,7 +94,7 @@ async def test_persistent_transport_error_fails_the_run(settings):
         raise httpx.RemoteProtocolError("Server disconnected", request=request)
 
     with pytest.raises(httpx.RemoteProtocolError):
-        await make_extract(settings, dropping).collect_all_stations(NOW)
+        await make_extract(settings, dropping).get_all_stations_data(NOW)
 
 
 async def test_client_error_is_not_retried(settings):
@@ -107,7 +107,7 @@ async def test_client_error_is_not_retried(settings):
         )
 
     with pytest.raises(httpx.HTTPStatusError):
-        await make_extract(settings, missing).collect_all_stations(NOW)
+        await make_extract(settings, missing).get_all_stations_data(NOW)
     assert len(calls) == 3  # master + one attempt per station
 
 
@@ -124,7 +124,7 @@ async def test_master_transient_errors_are_retried(settings):
             return httpx.Response(200, json={"velospot": None})
         return handler(request)
 
-    snapshot, _ = await make_extract(settings, flaky_master).collect_all_stations(NOW)
+    snapshot, _ = await make_extract(settings, flaky_master).get_all_stations_data(NOW)
 
     assert calls["n"] == 3 and len(snapshot["stations"]) == 2
 
@@ -137,7 +137,7 @@ async def test_master_without_stations_fails_with_the_body(settings):
         return httpx.Response(200, json={"velospot": None})
 
     with pytest.raises(ValueError, match="no stations.*velospot"):
-        await make_extract(settings, empty_master).collect_all_stations(NOW)
+        await make_extract(settings, empty_master).get_all_stations_data(NOW)
     assert calls["n"] == 5
 
 
@@ -146,7 +146,7 @@ async def test_master_not_json_is_retried_then_fails(settings):
         return httpx.Response(200, text="<html>maintenance</html>")
 
     with pytest.raises(ValueError, match="not JSON.*maintenance"):
-        await make_extract(settings, html).collect_all_stations(NOW)
+        await make_extract(settings, html).get_all_stations_data(NOW)
 
 
 async def test_parser_failure_fails_the_run(settings):
@@ -158,7 +158,7 @@ async def test_parser_failure_fails_the_run(settings):
         )
 
     with pytest.raises(ValueError, match="bike table"):
-        await make_extract(settings, broken).collect_all_stations(NOW)
+        await make_extract(settings, broken).get_all_stations_data(NOW)
 
 
 def test_write_to_gcs_writes_raw_then_data_json(settings):
