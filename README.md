@@ -1,7 +1,7 @@
 # pbk-ingest
 
 Ingests PubliBike station availability every 5 minutes: API -> GCS (raw + parsed) -> BigQuery `bronze.publibike_snapshots`.
-Design and rationale: `ingest.md`.
+Design and rationale: `../pbk-project/ingest.md`.
 
 ```
 Cloud Scheduler -> Cloud Run Job (main_extract.py) -> GCS -> Pub/Sub (pbk-load) -> Cloud Function (main_load.py) -> BigQuery

@@ -198,3 +198,6 @@ cython_debug/
 .envrc
 infos.txt
 .DS_Store
+
+# Local Claude context (shared docs live in ../pbk-project)
+CLAUDE.md
