@@ -32,7 +32,25 @@ def is_retryable(error: Exception) -> bool:
 
 
 async def with_retries(call, label: str, attempts: int, backoff_seconds: float):
-    """Await `call()`, retrying transient errors with a linear backoff."""
+    """Await `call()`, retrying transient errors with a linear backoff.
+
+    Args:
+        call: zero-argument function returning a new awaitable on each call (a
+            coroutine can only be awaited once), e.g. `lambda: self.fetch(client)`.
+        label: name used in the warning logs only, e.g. "master".
+        attempts: maximum number of tries, the first one included.
+        backoff_seconds: base wait; after attempt n it sleeps backoff_seconds * n.
+
+    Returns:
+        Whatever `call()` returns on the first successful attempt.
+
+    Raises:
+        The last error, as soon as it is not retryable (see `is_retryable`) or
+        when `attempts` is reached.
+
+    Example:
+        attempts=3, backoff_seconds=0.5 -> try, wait 0.5 s, try, wait 1 s, try.
+    """
     for attempt in range(1, attempts + 1):
         try:
             return await call()
@@ -46,6 +64,13 @@ async def with_retries(call, label: str, attempts: int, backoff_seconds: float):
 
 
 class Extract:
+    """Collect one PubliBike snapshot and store it in GCS.
+
+    Flow: master (all stations) -> one page per station -> merge into a snapshot
+    -> write `raw.jsonl` and `data.json`. Every API call comes as a pair:
+    `fetch_*` makes one attempt, `get_*` wraps it in `with_retries`.
+    """
+
     def __init__(
         self,
         config: ExtractSettings,
@@ -57,7 +82,23 @@ class Extract:
         self.transport = transport or httpx.AsyncHTTPTransport(retries=2)
 
     async def fetch_master_data(self, client: httpx.AsyncClient) -> list[dict]:
-        """One attempt: GET the master and return `velospot.responseData`."""
+        """One attempt: GET the master and return `velospot.responseData`.
+
+        Args:
+            client: shared `httpx.AsyncClient` (timeout and transport already set).
+
+        Returns:
+            The station list, one dict per station (~1,700), e.g.
+            {"station_id": "SElv...", "station_name": "1820 Restaurant - Montreux",
+             "stationNumber": "600654", "lat": "46.4349", "lng": "6.9098",
+             "detailsRoute": "https://www.velospot.info/customer/public/getStationInfo/...",
+             "totalBike": 3, ...}
+
+        Raises:
+            httpx.HTTPStatusError: 3xx, 4xx or 5xx answer.
+            MasterDataError: HTTP 200 but the body is not JSON, or `velospot` is
+                null / `responseData` is missing or empty.
+        """
         response = await client.get(self.config.api_master_url)
         # raise errors on 3xx, 4xx and 5xx http errors
         response.raise_for_status()
@@ -78,7 +119,12 @@ class Extract:
         return stations
 
     async def get_master_data(self, client: httpx.AsyncClient) -> list[dict]:
-        """Fetch all stations from the master endpoint, with retries."""
+        """Fetch the master with retries (MASTER_ATTEMPTS, the single point of failure).
+
+        Same input and output as `fetch_master_data`. Transport errors, 5xx and
+        `MasterDataError` are retried; a 4xx fails immediately. After the last
+        attempt the error propagates and the run fails.
+        """
         return await with_retries(
             call=lambda: self.fetch_master_data(client),
             label="master",
@@ -89,7 +135,20 @@ class Extract:
     async def fetch_station_data(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, url: str
     ) -> str:
-        """One attempt: GET one station page and return its raw body."""
+        """One attempt: GET one station page and return its raw body.
+
+        Args:
+            client: shared `httpx.AsyncClient`.
+            semaphore: caps the number of requests in flight (MAX_CONCURRENT_REQUESTS).
+            url: the station's own `detailsRoute` from the master, never built.
+
+        Returns:
+            The body as text: JSON wrapping an HTML fragment, e.g.
+            '{"renderHtml": "<div>...<table>...</table></div>"}'.
+
+        Raises:
+            httpx.HTTPStatusError: 3xx, 4xx or 5xx answer.
+        """
         async with semaphore:
             response = await client.get(url)
         response.raise_for_status()
@@ -98,8 +157,30 @@ class Extract:
     async def get_station_data(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, master: dict
     ) -> tuple[dict, str]:
-        """Fetch one station page with retries (one flaky page must not kill the
-        run), parse it, merge it with the master. Return (station, raw body)."""
+        """Fetch one station page with retries, parse it, merge it with the master.
+
+        One flaky page must not kill the run, hence the retries (PAGE_ATTEMPTS).
+        Only the fetch is retried: a parser error fails immediately.
+
+        Args:
+            client: shared `httpx.AsyncClient`.
+            semaphore: caps the number of requests in flight.
+            master: one item of the master list (needs `detailsRoute`, `station_id`,
+                `station_name`, `station_address`, `lat`, `lng`, `stationNumber`).
+
+        Returns:
+            (station, raw body): the merged station and the untouched response, e.g.
+            ({"station_id": "SElv...", "lat": 46.4349, "lng": 6.9098,
+              "details_route": "https://...",
+              "status": {"bikes": [{"bike_id": "23485", "range": "41-50 km"}],
+                         "total_bikes": 1, "total_electrical_bikes": 1,
+                         "total_non_electrical_bikes": 0}},
+             '{"renderHtml": "<div>..."}')
+
+        Raises:
+            httpx.HTTPStatusError / httpx.TransportError: after the last attempt.
+            Parsing errors from `parse_station_response` (layout changed).
+        """
         url = master["detailsRoute"]
         body = await with_retries(
             call=lambda: self.fetch_station_data(client, semaphore, url),
@@ -130,7 +211,21 @@ class Extract:
         return station, body
 
     async def get_all_stations_data(self, now: datetime) -> tuple[dict, dict[str, str]]:
-        """Master, then every station concurrently. Return (snapshot, {station_id: raw body})."""
+        """Master, then every station concurrently, merged into one snapshot.
+
+        Any station that still fails after its retries fails the whole run, so a
+        half-built snapshot is never written or published.
+
+        Args:
+            now: the run start truncated to the minute (UTC), e.g. 2026-12-07 10:35:00.
+
+        Returns:
+            (snapshot, raw_pages):
+            - snapshot: {"snapshot_id": "20261207T103500Z",
+                         "observed_at": "2026-12-07T10:35:00Z",
+                         "source": "publibike", "stations": [...]}
+            - raw_pages: {station_id: raw response body}, for `raw.jsonl`.
+        """
         semaphore = asyncio.Semaphore(self.config.max_concurrent_requests)
         timeout = httpx.Timeout(self.config.request_timeout_seconds)
         async with httpx.AsyncClient(
@@ -158,7 +253,17 @@ class Extract:
         return snapshot, raw_pages
 
     def write_to_gcs(self, data: dict, raw_pages: dict[str, str], now: datetime) -> str:
-        """Write raw.jsonl, then data.json. Return the `gs://` URI of data.json."""
+        """Write raw.jsonl, then data.json. Return the `gs://` URI of data.json.
+
+        Args:
+            data: the snapshot from `get_all_stations_data`.
+            raw_pages: {station_id: raw body}, written one JSON line per station.
+            now: run start, used to build the date and time folders.
+
+        Returns:
+            e.g. "gs://pbk-raw-dev/stations/raw_data/2026-12-07/10:35:00/data.json";
+            `raw.jsonl` sits next to it. The URI is what goes into Pub/Sub.
+        """
         path = self.config.gcs_output_path_template.format(
             date=now.strftime("%Y-%m-%d"), time=now.strftime("%H:%M:%S")
         )
