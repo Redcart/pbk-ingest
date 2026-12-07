@@ -86,29 +86,27 @@ class Extract:
             backoff_seconds=MASTER_BACKOFF_SECONDS,
         )
 
-    async def fetch_page(
+    async def fetch_station_data(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, url: str
     ) -> str:
-        """GET one station page; one flaky page must not kill the run."""
-
-        async def call() -> str:
-            async with semaphore:
-                response = await client.get(url)
-            response.raise_for_status()
-            return response.text
-
-        return await with_retries(
-            call=call,
-            label=f"GET {url}",
-            attempts=PAGE_ATTEMPTS,
-            backoff_seconds=PAGE_BACKOFF_SECONDS,
-        )
+        """One attempt: GET one station page and return its raw body."""
+        async with semaphore:
+            response = await client.get(url)
+        response.raise_for_status()
+        return response.text
 
     async def get_station_data(
         self, client: httpx.AsyncClient, semaphore: asyncio.Semaphore, master: dict
     ) -> tuple[dict, str]:
-        """Fetch one station page. Return (merged station, raw response body)."""
-        body = await self.fetch_page(client, semaphore, master["detailsRoute"])
+        """Fetch one station page with retries (one flaky page must not kill the
+        run), parse it, merge it with the master. Return (station, raw body)."""
+        url = master["detailsRoute"]
+        body = await with_retries(
+            call=lambda: self.fetch_station_data(client, semaphore, url),
+            label=f"GET {url}",
+            attempts=PAGE_ATTEMPTS,
+            backoff_seconds=PAGE_BACKOFF_SECONDS,
+        )
         status = parse_station_response(body)
 
         expected = master.get("totalBike")
@@ -131,8 +129,8 @@ class Extract:
         }
         return station, body
 
-    async def collect_all_stations(self, now: datetime) -> tuple[dict, dict[str, str]]:
-        """Collect all stations concurrently. Return (snapshot, {station_id: raw body})."""
+    async def get_all_stations_data(self, now: datetime) -> tuple[dict, dict[str, str]]:
+        """Master, then every station concurrently. Return (snapshot, {station_id: raw body})."""
         semaphore = asyncio.Semaphore(self.config.max_concurrent_requests)
         timeout = httpx.Timeout(self.config.request_timeout_seconds)
         async with httpx.AsyncClient(
