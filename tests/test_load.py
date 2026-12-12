@@ -30,7 +30,7 @@ def test_bad_observed_at_raises():
         validate_snapshot({**SNAPSHOT, "observed_at": "yesterday"})
 
 
-def make_load():
+def make_loader():
     bq = MagicMock()
     return Load(
         LoadSettings(gcp_project_id="p"), bq_client=bq, gcs_client=MagicMock()
@@ -38,7 +38,7 @@ def make_load():
 
 
 def test_load_to_bigquery_appends_one_row():
-    loader, bq = make_load()
+    loader, bq = make_loader()
     loader.load_to_bigquery(SNAPSHOT)
 
     rows, table = bq.load_table_from_json.call_args.args
@@ -51,7 +51,7 @@ def test_load_to_bigquery_appends_one_row():
 
 
 def test_redelivered_message_is_a_noop():
-    loader, bq = make_load()
+    loader, bq = make_loader()
     bq.load_table_from_json.side_effect = Conflict("Already Exists: Job")
     bq.get_job.return_value.error_result = None
     loader.load_to_bigquery(SNAPSHOT)  # must not raise
@@ -59,7 +59,7 @@ def test_redelivered_message_is_a_noop():
 
 
 def test_failed_previous_job_is_retried_with_a_new_id():
-    loader, bq = make_load()
+    loader, bq = make_loader()
     bq.load_table_from_json.side_effect = [Conflict("exists"), MagicMock()]
     bq.get_job.return_value.error_result = {"reason": "invalid"}
     loader.load_to_bigquery(SNAPSHOT)
@@ -71,7 +71,7 @@ def test_failed_previous_job_is_retried_with_a_new_id():
 
 
 def test_gives_up_after_max_attempts():
-    loader, bq = make_load()
+    loader, bq = make_loader()
     bq.load_table_from_json.side_effect = Conflict("exists")
     bq.get_job.return_value.error_result = {"reason": "invalid"}
     with pytest.raises(RuntimeError):
