@@ -4,7 +4,7 @@ import pytest
 
 from src.parsing import (
     parse_station_html,
-    parse_station_response,
+    station_status_from_response,
     unwrap_station_response,
 )
 
@@ -16,7 +16,7 @@ def read(name: str) -> str:
 
 
 def test_mixed_station():
-    status = parse_station_response(read("station_mixed.json"))
+    status = station_status_from_response(read("station_mixed.json"))
     assert status.total_bikes == 3
     assert status.total_electrical_bikes == 2
     assert status.total_non_electrical_bikes == 1
@@ -24,23 +24,25 @@ def test_mixed_station():
 
 
 def test_only_ebikes():
-    status = parse_station_response(read("station_ebikes.json"))
+    status = station_status_from_response(read("station_ebikes.json"))
     assert status.total_bikes == status.total_electrical_bikes == 3
     assert status.total_non_electrical_bikes == 0
 
 
 def test_empty_station_is_zero_bikes_not_an_error():
-    status = parse_station_response(read("station_empty.json"))
+    status = station_status_from_response(read("station_empty.json"))
     assert status.bikes == []
     assert status.total_bikes == 0
 
 
 def test_velostation_has_no_table_and_no_bikes():
-    assert parse_station_response(read("station_velostation.json")).total_bikes == 0
+    assert (
+        station_status_from_response(read("station_velostation.json")).total_bikes == 0
+    )
 
 
 def test_totals_are_in_dump():
-    dumped = parse_station_response(read("station_mixed.json")).model_dump()
+    dumped = station_status_from_response(read("station_mixed.json")).model_dump()
     assert {
         "bikes",
         "total_bikes",

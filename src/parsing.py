@@ -69,5 +69,5 @@ def parse_station_html(html: str) -> StationStatus:
     return StationStatus(bikes=bikes)
 
 
-def parse_station_response(body: str) -> StationStatus:
+def station_status_from_response(body: str) -> StationStatus:
     return parse_station_html(unwrap_station_response(body))

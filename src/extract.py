@@ -7,7 +7,7 @@ from datetime import datetime
 import httpx
 from google.cloud import storage
 
-from src.parsing import parse_station_response
+from src.parsing import station_status_from_response
 from src.settings import ExtractSettings
 
 logger = logging.getLogger(__name__)
@@ -183,7 +183,7 @@ class Extract:
 
         Raises:
             httpx.HTTPStatusError / httpx.TransportError: after the last attempt.
-            Parsing errors from `parse_station_response` (layout changed).
+            Parsing errors from `station_status_from_response` (layout changed).
         """
         url = master["detailsRoute"]
         body = await with_retries(
@@ -194,7 +194,7 @@ class Extract:
         )
         # Unwrap the html response
         # Parse the html in a list of [Bike(bike_id="23485", range="41-50 km"), ...]
-        status = parse_station_response(body)
+        status = station_status_from_response(body)
 
         expected_nb_bikes = master.get("totalBike")
         nb_of_bikes = status.total_bikes
