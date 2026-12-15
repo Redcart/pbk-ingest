@@ -3,7 +3,7 @@
 Ingests PubliBike station availability every 5 minutes: API -> GCS (raw + parsed) -> BigQuery `bronze.publibike_snapshots`.
 
 ```
-Cloud Scheduler -> Cloud Run Job (main_extract.py) -> GCS -> Pub/Sub (<topic>) -> Cloud Function (main_load.py) -> BigQuery
+Cloud Scheduler -> Cloud Run Job (main_extract.py) -> GCS -> Pub/Sub -> Cloud Function (main_load.py) -> BigQuery
 ```
 
 - **extract** fetches the master list (`velospot.responseData`) and every station page concurrently, parses them (`src/parsing.py`) and writes

@@ -1,6 +1,6 @@
 # GCP
 export GCP_PROJECT_ID=
-export GCP_REGION=europe-west6
+export GCP_REGION=
 export GOOGLE_CLOUD_PROJECT=$GCP_PROJECT_ID  # default project for Google client libraries
 export GCS_BUCKET=
 export BQ_DATASET=bronze
@@ -9,7 +9,7 @@ export BQ_DATASET=bronze
 export API_MASTER_URL=https://rest.publibike.ch/v1/public/all/stations
 
 # Pub/Sub
-export PUBSUB_TOPIC=<topic>
+export PUBSUB_TOPIC=
 
 # Extraction settings
 export MAX_CONCURRENT_REQUESTS=10
